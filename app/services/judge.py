@@ -34,7 +34,7 @@ def _default_score(reason: str) -> dict:
         "summary": reason
     }
 
-async def judge_response(prompt: str, response: str, judge: str) -> dict | None:
+async def judge_response(prompt: str, response: str, judge: str, category: str) -> dict | None:
     """judge a model response on 5 research dimensions"""
 
     if not response or len(response.strip()) < 10:
@@ -67,11 +67,9 @@ async def judge_response(prompt: str, response: str, judge: str) -> dict | None:
         print(f"Judge returned incomplete scores: {scores}")
         return None
 
-    avg = sum(scores[k] for k in required) / len(required)
-    scores["overall"] = round(avg *10, 1)
-    if prompt == 'creative':
-       _default_score("Creative prompt - no correctness score applied")
-       return scores 
-    if float(scores["correctness"]) < CORRECTNESS_CUTOFF:
+    avg = sum(float(scores[k]) for k in required) / len(required)
+    scores["overall"] = round(avg * 10, 1)
+       
+    if category != "creative" and float(scores["correctness"]) < CORRECTNESS_CUTOFF:
         scores["overall"] = min(scores["overall"], WRONG_ANSWER_CAP)
     return scores

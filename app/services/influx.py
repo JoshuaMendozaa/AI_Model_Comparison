@@ -30,7 +30,7 @@ client = InfluxDBClient(
 write_api = client.write_api(write_options=SYNCHRONOUS)
 query_api = client.query_api()
 
-LOWER_IS_BETTER = {"provider_latency_ms", "tokens_per_second"}  
+LOWER_IS_BETTER = {"provider_latency_ms"}  
 
 def write_benchmark(model_name: str, metric: str, value: float, category: str, judge: str):
     "Write a single benchmark data point to InfluxDB"
@@ -88,6 +88,9 @@ def query_latest_scores(category: str, judge: str, metric: str = "accuracy"):
                 "metric": record["metric"],
                 "value": record.get_value()
             })
-    reverse = metric not in LOWER_IS_BETTER
-    results.sort(key=lambda r : r["value"], reverse=reverse)
-    return results
+        return rank(results, metric)
+
+
+def rank(rows: list[dict], metric: str) -> list[dict]:
+    """Best first. For latency lower is better; for every other metric, higher is."""
+    return sorted(rows, key=lambda r: r["value"], reverse=metric not in LOWER_IS_BETTER)

@@ -72,7 +72,7 @@ async def start_battle(request: BattleRequest):
     print("> Judging results...")
     answered = [r for r in battle_results if not r.error]
     all_scores = await asyncio.gather(
-        *[judge_response(prompt, r.response, request.judge) for r in answered]
+                *[judge_response(prompt, r.response, request.judge, request.category) for r in answered]
     )
     scores_by_model = dict(zip([r.model_name for r in answered], all_scores))
 
