@@ -165,7 +165,7 @@
     <label for="lb-metric" style="margin-left: 1rem;">metric:</label>
     <select id="lb-metric">
       <option value="accuracy">accuracy</option>
-      <option value="latency_ms">latency_ms</option>
+      <option value="provider_latency_ms">provider latency (ms)</option>
       <option value="tokens_per_second">tokens_per_second</option>
     </select>
   </div>
@@ -179,8 +179,6 @@
 </div>
 
 <script>
-  // API base — same host the page is served from, on port 8000.
-  // When served by the backend or behind a proxy this can be just "".
   const API = (location.origin.includes(":") && !location.origin.endsWith(":8000"))
     ? location.protocol + "//" + location.hostname + ":8000"
     : location.origin;
@@ -194,41 +192,33 @@
     return "[" + "#".repeat(filled) + "-".repeat(width - filled) + "]";
   }
 
-  // Only touches the button — safe to call on any change, never rebuilds the dropdown.
   function updateStartButton() {
     const checked = [...document.querySelectorAll('#model-checks input:checked')].map(c => c.value);
-    // enable start button only when 2+ fighters checked AND a judge is selected
     $("start-btn").disabled = checked.length < 2 || !$("judge").value;
   }
 
-  // Rebuilds the judge options. Only needed when the FIGHTER set changes,
-  // because that changes which models are eligible to judge.
   function rebuildJudgeDropdown() {
-  // find which models are currently checked as fighters
-  const checked = [...document.querySelectorAll('#model-checks input:checked')].map(c => c.value);
+    const checked = [...document.querySelectorAll('#model-checks input:checked')].map(c => c.value);
 
-  // remember the current pick so a still-valid judge survives the wipe-and-rebuild
-  const judgeSelect = $("judge");
-  const previous = judgeSelect.value;
+    const judgeSelect = $("judge");
+    const previous = judgeSelect.value;
 
-  // build the judge dropdown from models that are NOT checked
-  judgeSelect.innerHTML = '<option value="">-- select judge --</option>';
-  allModels
-    .filter(m => !checked.includes(m))
-    .forEach(m => {
-       const opt = document.createElement("option");
-      opt.value = m;
-      opt.textContent = m;
-      judgeSelect.appendChild(opt);
-    });
+    judgeSelect.innerHTML = '<option value="">-- select judge --</option>';
+    allModels
+      .filter(m => !checked.includes(m))
+      .forEach(m => {
+        const opt = document.createElement("option");
+        opt.value = m;
+        opt.textContent = m;
+        judgeSelect.appendChild(opt);
+      });
 
-  // restore the previous judge if it's still eligible (i.e. not now a fighter)
-  if (previous && !checked.includes(previous)) {
-    judgeSelect.value = previous;
+    if (previous && !checked.includes(previous)) {
+      judgeSelect.value = previous;
+    }
+
+    updateStartButton();
   }
-
-  updateStartButton();
-}
   // ---- Load available models ----
   async function loadModels() {
     try {
@@ -248,7 +238,6 @@
       $("judge").addEventListener("change", updateStartButton);
       rebuildJudgeDropdown();
 
-      // leaderboard judge filter lists ALL models — any of them may have judged past battles
       const lbJudge = $("lb-judge");
       lbJudge.innerHTML = '<option value="">-- select --</option>';
       allModels.forEach(m => {
@@ -324,10 +313,13 @@
     (data.results || []).forEach(r => {
       const s = r.scores || {};
       const isWin = r.model === data.winner;
+      const scoreLine = r.scores
+        ? `<div class="bar">score ${bar(s.overall)} ${s.overall.toFixed(1)}/100</div>
+           <div class="muted">${s.summary || ""}</div>`
+        : `<div class="muted">not scored: ${r.error || "judge unavailable"}</div>`;
       html += `<div class="battle-card">
         <div class="name">${isWin ? "★ " : "  "}${r.model}${isWin ? "  <span class='muted'>[winner]</span>" : ""}</div>
-        <div class="muted">latency: ${Math.round(r.latency_ms)}ms | tok/s: ${(r.tokens_per_second||0).toFixed(1)}</div>
-        <div class="bar">score ${bar(s.overall||0)} ${(s.overall||0).toFixed(1)}/100</div>
+        ${scoreLine}
         <div class="muted">${s.summary || ""}</div>
       </div>`;
     });

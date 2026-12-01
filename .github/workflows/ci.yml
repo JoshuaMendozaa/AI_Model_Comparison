@@ -60,5 +60,4 @@ jobs:
           INFLUXDB_ORG: ai-battle
           INFLUXDB_BUCKET: benchmarks
           REDIS_URL: redis://localhost:6379
-          OLLAMA_BASE_URL: http://localhost:11434
         run: python -m pytest tests/ -v --tb=short

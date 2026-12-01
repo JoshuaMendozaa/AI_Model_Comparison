@@ -1,11 +1,10 @@
-import ollama
-import json
+import json 
 import re
-import os
 
+from app.services.llm_client import chat, ChatResult
 
-OLLAMA_HOST = os.getenv("OLLAMA_BASE_URL", "http://host.docker.internal:11434")
-client = ollama.Client(host=OLLAMA_HOST)
+CORRECTNESS_CUTOFF = 4    
+WRONG_ANSWER_CAP = 10.0   
 
 JUDGE_PROMPT = """You are an expert AI evaluator. Score the following response to this prompt.
 
@@ -35,42 +34,42 @@ def _default_score(reason: str) -> dict:
         "summary": reason
     }
 
-def judge_response(prompt: str, response: str, judge: str) -> dict:
+async def judge_response(prompt: str, response: str, judge: str, category: str) -> dict | None:
     """judge a model response on 5 research dimensions"""
 
     if not response or len(response.strip()) < 10:
         return _default_score("No response provided")
 
+    result = await chat(
+        judge,
+        JUDGE_PROMPT.format(prompt=prompt, response=response[:2000]),
+        temperature=0.1,
+        max_tokens=2048,
+    )
+
+    if result.error:
+        print(f"Error judging response: {result.error}")
+        return None
+
+    content = re.sub(r"<think>.*?</think>","", result.text, flags=re.DOTALL).strip()
+    json_match = re.search(r"\{.*\}", content, re.DOTALL)
+    if not json_match:
+        print(f"Judge returned no JSON: {content}")
+        return None
     try:
-        result = client.chat(
-            model=judge,
-            messages=[{
-                "role": "user",
-                "content": JUDGE_PROMPT.format(
-                    prompt=prompt,
-                    response=response[:2000]  # cap at 2000 chars
-                )
-            }],
-            options={"temperature": 0.1}  # low temp for consistent scoring
-        )
+        scores = json.loads(json_match.group())
+    except json.JSONDecodeError:
+        print(f"Error decoding JSON from judge: {content}")
+        return None
 
-        content = result["message"]["content"]
-        print(f"Raw judge response: {content}")
-        content = re.sub(r'<tool_call>.*?</tool_call>', '', content, flags=re.DOTALL).strip()  # remove any <tool_call> tags if model adds them
+    required = ["correctness", "reasoning", "completeness", "conciseness", "coherence"]
+    if not all(k in scores for k in required):
+        print(f"Judge returned incomplete scores: {scores}")
+        return None
 
-        # Extract JSON even if model adds extra text
-        json_match = re.search(r'\{.*\}', content, re.DOTALL)   #use regex to extract the JSON object from the model's response. 
-        if json_match:
-            scores = json.loads(json_match.group())
-            required =  ["correctness", "reasoning", "completeness", "conciseness", "coherence"]
-            # Always recompute overall in Python — never trust the LLM's arithmetic
-            if all(k in scores for k in required):
-                avg = sum(scores[k] for k in required) / len(required)
-                scores["overall"] = round(avg * 10, 1)
-                print(f"Judge scores: {scores}")
-                return scores
-
-    except Exception as e:
-        print(f"Judge error: {e}")
-    
-    return _default_score("Scoring Unavailable")
+    avg = sum(float(scores[k]) for k in required) / len(required)
+    scores["overall"] = round(avg * 10, 1)
+       
+    if category != "creative" and float(scores["correctness"]) < CORRECTNESS_CUTOFF:
+        scores["overall"] = min(scores["overall"], WRONG_ANSWER_CAP)
+    return scores
