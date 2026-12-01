@@ -14,6 +14,9 @@ class BattleResult:
 async def run_model(model_name: str, prompt: str) -> BattleResult:
     result = await chat(model_name, prompt, temperature=0.7, max_tokens=512)
 
+    if not result.error and not result.text.strip():
+        result.error = "Empty response (it may have used its whole token budget on reasoning)"
+
     seconds = result.latency_ms / 1000
     tokens_per_second = round(result.completion_tokens / seconds) if seconds > 0 else 0
 

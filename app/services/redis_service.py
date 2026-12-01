@@ -7,7 +7,7 @@ REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
 #single shared async redis client instance for the application
 redis_client = aioredis.from_url(REDIS_URL, decode_responses=True)
 
-CACHE_TTL_SECONDS = 30 #Cache exprires after 30 seconds to ensure we don't serve stale data for too long
+CACHE_TTL_SECONDS = 30 
 
 def _cache_key(category: str, judge: str, metric: str) -> str:
     return f"leaderboard:{category}:{judge}:{metric}"

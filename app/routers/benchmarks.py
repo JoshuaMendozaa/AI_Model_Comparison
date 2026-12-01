@@ -5,20 +5,17 @@ from app.services.redis_service import set_cached_leaderboard, get_cached_leader
 router = APIRouter(prefix="/benchmarks", tags=["Benchmarks"])
 
 # Valid metrics models can submit
-VALID_METRICS = {"accuracy", "latency_ms", "tokens_per_second", "memory_mb"}
+VALID_METRICS = {"accuracy", "provider_latency_ms", "tokens_per_second"}
 
-# This file defines the API endpoints for submitting and retrieving benchmark data for AI models.
 
 @router.get("/leaderboard/latest")
 async def get_leaderboard(category: str, judge: str, metric: str = "accuracy"):
-    #try cache first
     cached = await get_cached_leaderboard(category, judge, metric)
     if cached:
         return {"leaderboard": cached, "source": "cache"}
     
-    #cache miss, query InfluxDB
     results = query_latest_scores(category, judge, metric)
-    await set_cached_leaderboard(results, category, judge, metric)  #update cache with fresh data from InfluxDB
+    await set_cached_leaderboard(results, category, judge, metric)  
     return {"leaderboard": results, "source": "influxdb"}
 
 @router.get("/{model_name}/{metric}")

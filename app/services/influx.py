@@ -8,7 +8,6 @@ INFLUXDB_TOKEN = os.getenv("INFLUXDB_TOKEN") or ""
 INFLUXDB_ORG = os.getenv("INFLUXDB_ORG") or ""
 INFLUXDB_BUCKET = os.getenv("INFLUXDB_BUCKET") or ""
 
-#helper function to serialize influxdb records, converting datetime objects to ISO format strings for JSON serialization
 def serialize_record(records: list[dict]) -> list[dict]:
     serialized = []
     for record in records:
@@ -22,7 +21,6 @@ def serialize_record(records: list[dict]) -> list[dict]:
     return serialized
 
 
-#create a single client instance to be reused across requests
 client = InfluxDBClient(
     url=INFLUXDB_URL,
     token=INFLUXDB_TOKEN,
@@ -32,18 +30,17 @@ client = InfluxDBClient(
 write_api = client.write_api(write_options=SYNCHRONOUS)
 query_api = client.query_api()
 
-LOWER_IS_BETTER = {"latency_ms", "memory_mb"}
+LOWER_IS_BETTER = {"provider_latency_ms", "tokens_per_second"}  
 
 def write_benchmark(model_name: str, metric: str, value: float, category: str, judge: str):
     "Write a single benchmark data point to InfluxDB"
     point = (
-        Point("benchmark")  #Point is a data structure representing a single measurement in InfluxDB, with a measurement name of "benchmark"
-        .tag("model_name", model_name)  #tag is a key-value pair used for indexing and querying in InfluxDB, here we add a tag for the model name
+        Point("benchmark")  
+        .tag("model_name", model_name)  
         .tag("metric", metric)  
         .tag("judge",judge)
         .tag("category", category)
-        .field("value", float(value))  #field is the actual data value we want to store, here we add a field for the metric value
-        .time(datetime.utcnow(), WritePrecision.NS)
+        .field("value", float(value))  
     )
     write_api.write(bucket=INFLUXDB_BUCKET, org=INFLUXDB_ORG, record=point)
 
@@ -69,7 +66,7 @@ def query_benchmarks(model_name: str, metric: str, hours: int = 1):
             })
     return results
 
-def query_latest_scores(category: str, judge: str, metric: str = "accuracy"):  #powers the leaderboard
+def query_latest_scores(category: str, judge: str, metric: str = "accuracy"):  
     "Get the most recent score per model per metric - for the leaderboard"
     query = f'''
         from(bucket: "{INFLUXDB_BUCKET}")
@@ -86,7 +83,7 @@ def query_latest_scores(category: str, judge: str, metric: str = "accuracy"):  #
     for table in tables:
         for record in table.records:
             results.append({
-                "time": record.get_time().isoformat(),  #convert datetime to ISO string for JSON serialization
+                "time": record.get_time().isoformat(),  
                 "model_name": record["model_name"],
                 "metric": record["metric"],
                 "value": record.get_value()
