@@ -58,6 +58,7 @@ jobs:
           POSTGRES_PASSWORD: secret
           POSTGRES_DB: ai_battle
           INFLUXDB_TOKEN: my-super-secret-token
+          INFLUXDB_URL: http://localhost:8086
           INFLUXDB_ORG: ai-battle
           INFLUXDB_BUCKET: benchmarks
           REDIS_URL: redis://localhost:6379
