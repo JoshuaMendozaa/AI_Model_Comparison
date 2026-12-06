@@ -299,7 +299,7 @@
     }
 
     try {
-      const res = await fetch (`${API}/benchmarks/leaderboard/latest?category=${category}&judge=${judge}&metric=${metric}`);
+      const res = await fetch (`${API}/benchmarks/leaderboard?category=${category}&judge=${judge}&metric=${metric}`);
       const data = await res.json();
       renderLeaderboard(data.leaderboard, metric);
     } catch (e) {
@@ -332,19 +332,21 @@
       $("leaderboard").innerHTML = '<span class="muted">no data yet — run a battle</span>';
       return;
     }
-    // backend sorts metric-aware (latency_ms lowest-first) — render in received order
-    const sorted = rows;
-    let html = "<table><tr><th>#</th><th>model</th><th>metric</th><th>value</th><th>bar</th></tr>";
-    sorted.forEach((r, i) => {
+    const max = Math.max(...rows.map(r => r.average)) || 1;
+    let html = "<table><tr><th>#</th><th>model</th><th>average</th><th>battles</th><th>bar</th></tr>";
+    rows.forEach((r, i) => {
       html += `<tr>
         <td class="rank">${String(i+1).padStart(2,"0")}</td>
-        <td class="${i===0?'winner':''}">${r.model_name}</td>
-        <td class="muted">${r.metric}</td>
-        <td>${(r.value||0).toFixed(1)}</td>
-        <td class="bar">${bar(r.value > 100 ? 100 : r.value)}</td>
+        <td class="${i===0 && !r.provisional ? 'winner' : ''}">${r.model_name}${r.provisional ? " *" : ""}</td>
+        <td>${r.average.toFixed(1)}</td>
+        <td class="muted">${r.battles}</td>
+        <td class="bar">${bar(r.average, max)}</td>
       </tr>`;
     });
     html += "</table>";
+    if (rows.some(r => r.provisional)) {
+      html += '<p class="muted">* fewer than 3 battles: ranked below models with more data</p>';
+    }
     $("leaderboard").innerHTML = html;
   }
 

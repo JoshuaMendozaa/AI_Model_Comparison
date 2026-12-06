@@ -1,9 +1,9 @@
-from influxdb_client import InfluxDBClient, Point, WritePrecision
+from influxdb_client import InfluxDBClient, Point
 from influxdb_client.client.write_api import SYNCHRONOUS
 import os
 from datetime import datetime
 
-INFLUXDB_URL = "http://influxdb:8086"
+INFLUXDB_URL = os.getenv("INFLUXDB_URL", "http://influxdb:8086")
 INFLUXDB_TOKEN = os.getenv("INFLUXDB_TOKEN") or ""
 INFLUXDB_ORG = os.getenv("INFLUXDB_ORG") or ""
 INFLUXDB_BUCKET = os.getenv("INFLUXDB_BUCKET") or ""
@@ -66,31 +66,48 @@ def query_benchmarks(model_name: str, metric: str, hours: int = 1):
             })
     return results
 
-def query_latest_scores(category: str, judge: str, metric: str = "accuracy"):  
-    "Get the most recent score per model per metric - for the leaderboard"
+LEADERBOARD_WINDOW_DAYS = 30
+MIN_BATTLES = 3   # fewer than this and the average is too thin to trust
+
+def query_leaderboard(category: str, judge: str, metric: str = "accuracy") -> list[dict]:
+    """Average of every battle per model, plus how many battles that average is based on."""
     query = f'''
-        from(bucket: "{INFLUXDB_BUCKET}")
-            |> range(start: -24h)
+        data = from(bucket: "{INFLUXDB_BUCKET}")
+            |> range(start: -{LEADERBOARD_WINDOW_DAYS}d)
             |> filter(fn: (r) => r._measurement == "benchmark")
             |> filter(fn: (r) => r.category == "{category}")
             |> filter(fn: (r) => r.judge == "{judge}")
             |> filter(fn: (r) => r.metric == "{metric}")
+            |> filter(fn: (r) => r._field == "value")
             |> group(columns: ["model_name"])
-            |> last()
-        '''
-    tables = query_api.query(query)
-    results = []
-    for table in tables:
-        for record in table.records:
-            results.append({
-                "time": record.get_time().isoformat(),  
-                "model_name": record["model_name"],
-                "metric": record["metric"],
-                "value": record.get_value()
-            })
-        return rank(results, metric)
 
+        data |> mean()  |> yield(name: "average")
+        data |> count() |> yield(name: "battles")
+    '''
+    averages, counts = {}, {}
+    for table in query_api.query(query):
+        for record in table.records:
+            if record["result"] == "average":
+                averages[record["model_name"]] = record.get_value()
+            else:
+                counts[record["model_name"]] = record.get_value()
+    return build_leaderboard(averages, counts, metric)
+
+def build_leaderboard(averages: dict, counts: dict, metric: str) -> list[dict]:
+    rows = [
+        {
+            "model_name": model,
+            "metric": metric,
+            "average": round(average, 1),
+            "battles": counts.get(model, 0),
+            "provisional": counts.get(model, 0) < MIN_BATTLES,
+        }
+        for model, average in averages.items()
+    ]
+    return rank(rows, metric)
 
 def rank(rows: list[dict], metric: str) -> list[dict]:
-    """Best first. For latency lower is better; for every other metric, higher is."""
-    return sorted(rows, key=lambda r: r["value"], reverse=metric not in LOWER_IS_BETTER)
+    """Established models first, provisional ones after. Within each, best first."""
+    lower_is_better = metric in LOWER_IS_BETTER
+    return sorted(rows, key=lambda r: (r["provisional"], r["average"] if lower_is_better else -r["average"]))
+
