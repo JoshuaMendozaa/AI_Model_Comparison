@@ -10,7 +10,7 @@ from app.services.judge import judge_response
 from app.services.websocket_manager import manager
 from app.services.redis_service import invalidate_cache, set_cached_leaderboard
 from app import config
-from app.services.influx import write_benchmark, query_latest_scores
+from app.services.influx import write_benchmark, query_leaderboard
 
 router = APIRouter(prefix="/battle", tags=["battle"])
 
@@ -102,7 +102,7 @@ async def start_battle(request: BattleRequest):
     winner = max(scored, key=lambda r: r["scores"]["overall"])["model"] if scored else "No valid responses"
 
     await invalidate_cache(request.category, request.judge)
-    leaderboard = query_latest_scores(request.category, request.judge)
+    leaderboard = query_leaderboard(request.category, request.judge, "accuracy")
     await set_cached_leaderboard(leaderboard, request.category, request.judge, "accuracy")
 
     await manager.broadcast({
