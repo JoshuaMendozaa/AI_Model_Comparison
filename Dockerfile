@@ -1,14 +1,16 @@
-# Dockerfile is a script that contains instructions on how to build a docker image for the app. In other words, it defines the env and dependencies needed to run the app in a container.
-# is this file just an image? No, it's a set of instructions to build an image. The image is the result of running the instructions in the Dockerfile, and it contains everything needed to run the app, including the code, dependencies, and environment.
 FROM python:3.11-slim
 
-# Set the working directory in the container to /app
 WORKDIR /app
 
+ENV PYTHONUNBUFFERED=1
 
-COPY requirements.txt . 
+# Dependencies first: this layer is cached until requirements.txt changes
+COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY ./app /app
+# Only what the running app needs
+COPY app ./app
+COPY frontend ./frontend
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload", "--app-dir", "/app"]
+# Hosting platforms tell the app which port to use through $PORT; default to 8000 locally
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

@@ -1,8 +1,8 @@
-# is the docker-compose-yml a container? No, the file itsself is not a container, but it defines how to run multiple continers together. It's like a blueprint for orchestrating multiple containers, specifying how they should be built, what environment variables they need, how they should communicate with each other, and how to manage their lifecycles. Each service defined in the docker-compose.yml corresponds to a container that will be created and run based on the specifications in the file.
-services: # Define the services that make up your application
+services:
 
   api:  
     build: .  # Build the API service using the Dockerfile in the current directory
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload  # dev only: restart on code changes
     ports:
       - "8000:8000" # Map port 8000 of the container to port 8000 on the host
     env_file: .env  # Load environment variables from the .env file

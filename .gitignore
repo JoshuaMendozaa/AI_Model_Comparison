@@ -49,3 +49,10 @@ htmlcov/
 
 # Logs
 *.log
+
+# Personal notes and AI session files
+MASTERY.md
+CLAUDE.md
+*-continue-from-last-time.txt
+
+.claude/

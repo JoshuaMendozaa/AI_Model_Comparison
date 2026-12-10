@@ -3,14 +3,21 @@ from sqlalchemy.orm import DeclarativeBase
 import os 
 
 
-DATABASE_URL = (  
-    f"postgresql+asyncpg://"    
-    f"{os.getenv('POSTGRES_USER')}:{os.getenv('POSTGRES_PASSWORD')}"
-    f"@postgres:5432/{os.getenv('POSTGRES_DB')}"
-)
+def _database_url() -> str:
+    url = os.getenv("DATABASE_URL")
+    if url:
+        # Platforms hand out "postgresql://..."; SQLAlchemy's async driver needs "postgresql+asyncpg://..."
+        return url.replace("postgres://", "postgresql://", 1).replace("postgresql://", "postgresql+asyncpg://", 1)
+    # Local Docker Compose: build it from the separate settings
+    return (
+        f"postgresql+asyncpg://{os.getenv('POSTGRES_USER')}:{os.getenv('POSTGRES_PASSWORD')}"
+        f"@{os.getenv('POSTGRES_HOST', 'postgres')}:5432/{os.getenv('POSTGRES_DB')}"
+    )
 
 
-engine = create_async_engine(DATABASE_URL, echo=True)   
+DATABASE_URL = _database_url()
+
+engine = create_async_engine(DATABASE_URL, echo=os.getenv("SQL_ECHO") == "1")
 
 SessionLocal = async_sessionmaker(engine, expire_on_commit=False) 
 
