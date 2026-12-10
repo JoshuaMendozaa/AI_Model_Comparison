@@ -179,10 +179,8 @@
 </div>
 
 <script>
-  const API = (location.origin.includes(":") && !location.origin.endsWith(":8000"))
-    ? location.protocol + "//" + location.hostname + ":8000"
-    : location.origin;
-  const WS = API.replace("http", "ws");
+  const API = location.origin;
+  const WS = API.replace(/^http/, "ws");   // http -> ws, https -> wss
   let allModels = [];
 
   const $ = (id) => document.getElementById(id);
