@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>AI_MODEL_BATTLE :: terminal</title>
+<title>AI Model Battle · LLM evaluation arena</title>
 <style>
   :root {
     --bg: #0a0e0a;
@@ -60,6 +60,11 @@
     overflow-x: auto;
   }
   .tagline { color: var(--fg-dim); margin: 0 0 1.5rem; }
+  .lead { font-size: 16px; line-height: 1.6; margin: 0 0 0.5rem; max-width: 70ch; }
+  .how { margin: 0.25rem 0 0; padding-left: 1.5rem; max-width: 70ch; }
+  .how li { margin: 0.35rem 0; }
+  .how li::marker { color: var(--fg-dim); }
+  @media (max-width: 480px) { pre.logo { font-size: 6.5px; } }
   .blink { animation: blink 1s steps(2, start) infinite; }
   @keyframes blink { to { visibility: hidden; } }
   .divider { color: var(--fg-dim); margin: 1.25rem 0; user-select: none; }
@@ -121,7 +126,18 @@
 ██   ██ ██   ██    ██       ██    ██      ██
 ██████  ██   ██    ██       ██    ███████ ███████
   </pre>
-  <p class="tagline">// real-time LLM benchmarking terminal<span class="blink">_</span></p>
+   <p class="lead">AI Model Battle sends the same question to several AI models at once, has a separate judge model grade every answer, and ranks the models by their average score.</p>
+  <p class="tagline">// an LLM evaluation harness<span class="blink">_</span> &nbsp;<a href="https://github.com/JoshuaMendozaa/AI_Model_Comparison">source on github</a></p>
+
+  <h2>how it works</h2>
+  <ol class="how">
+    <li>Pick a category and 2 to 4 models. Each gets the same prompt at the same moment.</li>
+    <li>A different model acts as judge and scores each answer from 0 to 100 on correctness, reasoning, completeness, conciseness and coherence. A wrong answer scores 10 at most.</li>
+    <li>The leaderboard ranks models by their average across every battle, not their latest one, and shows how many battles each average rests on.</li>
+    <li>Scores are only compared within one judge, because different judges grade differently.</li>
+    <li>Speed is provider latency: the full round trip to the model's host, including network and queueing, not the model's compute time alone.</li>
+  </ol>
+  <p class="muted">FastAPI · PostgreSQL · InfluxDB · Redis · WebSockets · Docker</p>
 
   <div class="divider">════════════════════════════════════════════════════════════════</div>
 
@@ -271,6 +287,12 @@
         body: JSON.stringify({ category, models: checked, judge: $("judge").value })
       });
       const data = await res.json();
+      if (!res.ok) {
+        // 400 bad request, 429 rate limited, 503 paused: the server explains why in data.detail
+        $("status").textContent = "ERR: " + (data.detail || "battle failed");
+        $("status").className = "status err";
+        return;
+      }
       renderBattle(data);
       $("status").textContent = "> battle complete. winner: " + data.winner;
       // #5: point the leaderboard at the battle that just ran, then reload it.
