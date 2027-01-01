@@ -26,7 +26,7 @@ async def get_cached_leaderboard(category, judge, metric) -> list | None:
     
 async def set_cached_leaderboard(results, category, judge, metric):
     try:
-        await redis_client.setex(   #stores value with an expiry
+        await redis_client.setex(
             _cache_key(category, judge, metric),
             CACHE_TTL_SECONDS,
             json.dumps(results)
@@ -60,3 +60,10 @@ async def get_pubsub():
     except Exception as e:
         print(f"Error subscribing to Redis channel: {e}")
         return None
+
+async def over_limit(key: str, limit: int, window_seconds: int) -> bool:
+    """Count one use of `key`. True once uses in the current window go past `limit`."""
+    # Start the counter (with its expiry) only if it doesn't exist yet, then count this use.
+    await redis_client.set(key, 0, ex=window_seconds, nx=True)
+    count = await redis_client.incr(key)
+    return count > limit

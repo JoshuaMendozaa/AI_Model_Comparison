@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 from typing import Optional
 import asyncio
@@ -8,7 +8,7 @@ from pathlib import Path
 from app.services.providers.llm_provider import run_model
 from app.services.judge import judge_response
 from app.services.websocket_manager import manager
-from app.services.redis_service import invalidate_cache, set_cached_leaderboard
+from app.services.redis_service import invalidate_cache, set_cached_leaderboard, over_limit
 from app import config
 from app.services.influx import write_benchmark, query_leaderboard
 
@@ -23,7 +23,6 @@ with open(PROMPT_PATH) as f:
 class BattleRequest(BaseModel):
     category: str
     models: Optional[list[str]] = None
-    prompt: Optional[str] = None    
     judge: str
 
 class BattleResponse(BaseModel):
@@ -33,12 +32,45 @@ class BattleResponse(BaseModel):
     results: list[dict]   
     winner: str
 
+def client_ip(http: Request) -> str:
+    """The visitor's address. Behind a hosting proxy, the direct connection is the proxy itself,
+    so the visitor's address arrives in the X-Forwarded-For header instead."""
+    forwarded = http.headers.get("x-forwarded-for")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    return http.client.host if http.client else "unknown"
+
+
+async def check_rate_limits(http: Request) -> None:
+    try:
+        # Per visitor first, so blocked requests never use up the shared daily budget.
+        if await over_limit(f"ratelimit:ip:{client_ip(http)}", config.BATTLES_PER_IP_PER_HOUR, 3600):
+            raise HTTPException(status_code=429, detail=f"Limit reached: {config.BATTLES_PER_IP_PER_HOUR} battles per hour. Try again later.")
+        if await over_limit("ratelimit:global", config.BATTLES_PER_DAY, 86400):
+            raise HTTPException(status_code=429, detail="The arena has hit its daily battle limit. Try again tomorrow.")
+    except HTTPException:
+        raise
+    except Exception as e:
+        # Can't count battles, so don't allow any: an unchecked endpoint could drain the API budget.
+        print(f"Rate limiter unavailable: {e}")
+        raise HTTPException(status_code=503, detail="Battles are paused right now. Try again shortly.")
+
+def public_error(error: str) -> str:
+    """A short message that's safe to show visitors. The full error (with provider details) stays in the logs."""
+    if not error:
+        return ""
+    if error.startswith("Empty response"):
+        return error
+    if error.startswith("HTTP "):
+        return f"The model's provider returned an error ({error.split(':', 1)[0]})"
+    return "The model could not be reached"
+
 @router.get("/models/available")
 async def get_available_models():
     return {"models": config.BATTLE_MODELS}
     
 @router.post("/start")
-async def start_battle(request: BattleRequest):
+async def start_battle(request: BattleRequest, http: Request):
     if request.category not in VALID_CATEGORIES:
         raise HTTPException(status_code=400, detail=f"Invalid category. Must be one of {VALID_CATEGORIES}")
     
@@ -53,7 +85,10 @@ async def start_battle(request: BattleRequest):
         raise HTTPException(status_code=400, detail="Each model can only fight once per battle.")
     if not_allowed:
         raise HTTPException(status_code=400, detail=f"Models not allowed: {not_allowed}. Allowed models: {config.BATTLE_MODELS}")
-    prompt = request.prompt or random.choice(PROMPT_LIBRARY[request.category])   
+    if len(request.models) > config.MAX_FIGHTERS:
+        raise HTTPException(status_code=400, detail=f"At most {config.MAX_FIGHTERS} models per battle.")
+    await check_rate_limits(http)
+    prompt = random.choice(PROMPT_LIBRARY[request.category])
 
     print(f"Starting battle with prompt: {prompt} for models: {request.models}")
 
@@ -95,7 +130,7 @@ async def start_battle(request: BattleRequest):
             "provider_latency_ms": result.provider_latency_ms,
             "tokens_per_second": result.tokens_per_second,
             "scores": scores,
-            "error": result.error,
+            "error": public_error(result.error),
         })
 
     scored = [r for r in results if r["scores"]]
